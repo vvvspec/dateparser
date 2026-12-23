@@ -336,6 +336,50 @@ class TestStaticTzInfo(BaseTestCase):
         self.assertEqual(self.localized_date.date(), expected_date.date())
         self.assertEqual(self.localized_date.tzname(), expected_tzname)
 
+    @parameterized.expand(
+        [
+            param(given_date=datetime(2007, 1, 18)),
+            param(given_date=datetime(2026, 11, 21, 5, 0)),
+        ]
+    )
+    def test_normalize_raises_error_if_date_is_naive(
+        self, given_date: datetime
+    ) -> None:
+        tz = StaticTzInfo("UTC\\+01:00", timedelta(hours=1))
+        with self.assertRaisesRegex(ValueError, "Naive time - no tzinfo set"):
+            tz.normalize(given_date)
+
+    def test_normalize_same_timezone(self) -> None:
+        tz = StaticTzInfo("UTC\\+01:00", timedelta(hours=1))
+        dt = tz.localize(datetime(2026, 11, 21, 5, 0))
+        self.assertEqual(tz.normalize(dt), dt)
+        self.assertIs(tz.normalize(dt).tzinfo, tz)
+
+        later = dt + timedelta(hours=5)
+        normalized = tz.normalize(later)
+        self.assertEqual(normalized, datetime(2026, 11, 21, 10, 0, tzinfo=tz))
+        self.assertIs(normalized.tzinfo, tz)
+
+    def test_normalize_converts_other_timezone(self) -> None:
+        tz = StaticTzInfo("UTC\\+01:00", timedelta(hours=1))
+        utc_dt = timezone("UTC").localize(datetime(2026, 11, 21, 4, 0))
+        normalized = tz.normalize(utc_dt)
+        self.assertEqual(normalized, datetime(2026, 11, 21, 5, 0, tzinfo=tz))
+        self.assertIs(normalized.tzinfo, tz)
+
+        eastern_dt = timezone("US/Eastern").localize(datetime(2026, 11, 21, 0, 0))
+        normalized_eastern = tz.normalize(eastern_dt)
+        self.assertEqual(normalized_eastern, datetime(2026, 11, 21, 6, 0, tzinfo=tz))
+        self.assertIs(normalized_eastern.tzinfo, tz)
+
+    def test_parsed_static_tzinfo_supports_normalize(self) -> None:
+        dt = parse("2026-11-21T05:00+01:00")
+        assert dt is not None
+        assert isinstance(dt.tzinfo, StaticTzInfo)
+        self.assertTrue(hasattr(dt.tzinfo, "localize"))
+        self.assertTrue(hasattr(dt.tzinfo, "normalize"))
+        self.assertEqual(dt.tzinfo.normalize(dt), dt)
+
 
 class TestIsTimezoneToken(BaseTestCase):
     """Unit tests for ``is_timezone_token``, used to keep a trailing timezone
